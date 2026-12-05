@@ -4,6 +4,8 @@
 
 This project provides LED status monitoring for the **UZ801 v3.0 4G Modem Stick** running Debian 13. It converts the original OpenWrt procd-based scripts to systemd services that work with NetworkManager and ModemManager.
 
+It has been tested on the uz801-v3.0, but it should work on other boards too. Depending on your device tree, you may need to update config.json to reflect the path to your LED sysfs interface
+
 ## Hardware
 
 - **Device**: UZ801 v3.0 4G Modem Stick
