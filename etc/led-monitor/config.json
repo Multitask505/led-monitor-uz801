@@ -1,0 +1,31 @@
+{
+  "device": {
+    "model": "uz801",
+    "mss_name": "4080000.remoteproc"
+  },
+  "leds": {
+    "modem_fault": "/sys/class/leds/red:power",
+    "modem_signal": "/sys/class/leds/blue:wan",
+    "modem_data": "/sys/class/leds/blue:wan",
+    "wifi": "/sys/class/leds/green:wlan",
+    "wifi_fault": "/sys/class/leds/red:power"
+  },
+  "modem": {
+    "qmi_path": "/sys/class/wwan/wwan0qmi0",
+    "interface": "wwan0",
+    "nm_connection": "lte",
+    "modem_index": 0
+  },
+  "wifi": {
+    "interface": "wlan0",
+    "ap_ssid": "Openstick",
+    "sta_pattern": "*-sta*"
+  },
+  "timing": {
+    "check_interval": 2,
+    "reg_poll": 5,
+    "keepalive_interval": 2,
+    "max_fails": 5,
+    "cooldown_secs": 60
+  }
+}

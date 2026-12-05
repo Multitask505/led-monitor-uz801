@@ -1,0 +1,25 @@
+Source: led-monitor-uz801
+Section: utils
+Priority: optional
+Maintainer: LED Monitor Team <led-monitor@example.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/akbar-npj/msm8916-openwrt
+
+Package: led-monitor-uz801
+Architecture: arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, modemmanager, network-manager, jq, iproute2, iptables
+Description: LED status monitor for UZ801 4G Modem Stick on Debian
+ This package provides two systemd services that drive the status LEDs on the
+ UZ801 v3.0 4G Modem Stick based on modem and Wi-Fi health.
+ .
+ Modem LED Monitor (modem-led-monitor):
+  - RED (red:power): Modem fault (solid) / searching (blink)
+  - BLUE (blue:wan): Modem heartbeat (slow blink when healthy)
+ .
+ WiFi LED Monitor (wifi-led-monitor):
+  - GREEN (green:wlan): WiFi client status (blink = connected, solid = AP ready)
+  - RED (red:power): WiFi radio disabled (blink) / AP down (solid)
+ .
+ The original OpenWrt scripts were from https://github.com/akbar-npj/msm8916-openwrt
+ and have been adapted for Debian 13 with systemd and NetworkManager.

@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	dh_auto_install
+	# Install config
+	install -D -m 644 etc/led-monitor/config.json debian/led-monitor-uz801/etc/led-monitor/config.json
+	# Install bin scripts
+	install -D -m 755 usr/local/bin/modem-led-monitor debian/led-monitor-uz801/usr/local/bin/modem-led-monitor
+	install -D -m 755 usr/local/bin/wifi-led-monitor debian/led-monitor-uz801/usr/local/bin/wifi-led-monitor
+	# Install common library
+	install -D -m 644 usr/local/lib/led-monitor/common.sh debian/led-monitor-uz801/usr/local/lib/led-monitor/common.sh
+	# Install systemd services
+	install -D -m 644 etc/systemd/system/modem-led-monitor.service debian/led-monitor-uz801/etc/systemd/system/modem-led-monitor.service
+	install -D -m 644 etc/systemd/system/wifi-led-monitor.service debian/led-monitor-uz801/etc/systemd/system/wifi-led-monitor.service
+
+override_dh_systemd_enable:
+	dh_systemd_enable --name=modem-led-monitor
+	dh_systemd_enable --name=wifi-led-monitor
+
+override_dh_systemd_start:
+	dh_systemd_start --name=modem-led-monitor
+	dh_systemd_start --name=wifi-led-monitor

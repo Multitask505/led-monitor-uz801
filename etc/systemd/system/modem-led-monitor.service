@@ -1,0 +1,23 @@
+[Unit]
+Description=Modem LED Monitor (UZ801)
+After=network-online.target ModemManager.service
+Wants=network-online.target ModemManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/modem-led-monitor
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=modem-led-monitor
+
+# Run as root for LED sysfs access
+User=root
+Group=root
+
+# Minimal hardening - avoid namespace issues
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        # Reload systemd daemon
+        systemctl daemon-reload >/dev/null 2>&1 || true
+
+        # Enable services (but don't start them automatically on install)
+        systemctl enable modem-led-monitor >/dev/null 2>&1 || true
+        systemctl enable wifi-led-monitor >/dev/null 2>&1 || true
+
+        echo "LED Monitor for UZ801 installed successfully."
+        echo "Services are enabled but not started. To start them:"
+        echo "  sudo systemctl start modem-led-monitor wifi-led-monitor"
+        echo ""
+        echo "To check status:"
+        echo "  sudo systemctl status modem-led-monitor wifi-led-monitor"
+        echo ""
+        echo "To view logs:"
+        echo "  sudo journalctl -u modem-led-monitor -f"
+        echo "  sudo journalctl -u wifi-led-monitor -f"
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

@@ -1,0 +1,11 @@
+led-monitor-uz801 (1.0.0) stable; urgency=medium
+
+  * Initial release
+  * Converted OpenWrt LED monitor scripts for Debian 13 on UZ801
+  * Modem LED monitor: drives red:power and blue:wan LEDs
+  * WiFi LED monitor: drives green:wlan and red:power LEDs
+  * Configuration via /etc/led-monitor/config.json
+  * systemd services for automatic startup
+  * Original OpenWrt scripts from https://github.com/akbar-npj/msm8916-openwrt
+
+ -- LED Monitor Team <led-monitor@example.com>  Thu, 05 Dec 2026 12:00:00 +0000

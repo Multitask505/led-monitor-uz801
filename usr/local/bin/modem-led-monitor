@@ -1,0 +1,241 @@
+#!/bin/sh
+#
+# Modem LED Monitor for Debian (UZ801)
+# Drives LEDs based on modem health and registration state
+#
+
+# --- --help ---------------------------------------------------------------
+case "${1:-}" in
+    -h|--help)
+        cat <<'USAGE'
+Usage: modem-led-monitor [--help]
+
+Drive the status LEDs from modem health.
+  RED (red:power) off = modem subsystem healthy; blinking = modem starting/unhealthy
+  BLUE (blue:wan) solid = registered, no traffic; fast blink = registered with traffic
+                        slow blink = searching; off = modem down or no SIM
+
+Health means:
+  - MSS remoteproc exists and is running
+  - WWAN core exists
+  - QMI control port exists
+  - ModemManager sees the modem
+
+An intentional "nmcli connection down lte" does NOT count as a modem failure.
+
+Options:
+  -h, --help   Show this help and exit
+USAGE
+        exit 0
+        ;;
+esac
+
+. /usr/local/lib/led-monitor/common.sh
+
+# Initial state - blink red until modem healthy
+led_blink "$LED_MODEM_FAULT" 500 500
+led_off "$LED_MODEM_SIGNAL"
+
+MODEM_INITIALIZED=0
+REG_POLL_COUNTER=0
+REG_STATE=""
+SIM_MISSING=0
+
+# Keepalive and Safe Recovery Architecture parameters
+KEEPALIVE_TIMER=0
+FAIL_COUNT=0
+LAST_RECOVERY=0
+LOCKFILE="/var/run/modem-recovery.lock"
+
+safe_reconnect_modem() {
+    local reason="$1"
+    local now
+    now=$(date +%s)
+
+    if [ $((now - LAST_RECOVERY)) -lt "$COOLDOWN_SECS" ]; then
+        log_msg "modem-recovery" "Recovery skipped: within cooldown period ($((now - LAST_RECOVERY))s < ${COOLDOWN_SECS}s)"
+        return 0
+    fi
+
+    if [ -f "$LOCKFILE" ]; then
+        log_msg "modem-recovery" "Recovery already in progress (lock exists); skipping."
+        return 0
+    fi
+
+    touch "$LOCKFILE"
+    log_msg "modem-recovery" "Triggering safe synchronized modem reconnection (reason: $reason)..."
+
+    # 1. Asynchronously request NM teardown
+    nm_connection_down "$NM_CONNECTION"
+
+    # 2. Synchronously wait for NM to complete teardown
+    local i=0
+    while [ "$i" -lt 15 ]; do
+        local status
+        status=$(nm_connection_status "$NM_CONNECTION")
+        if [ -z "$status" ]; then
+            break
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+
+    # 3. Settling gap to allow QMI and ModemManager to clear session
+    sleep 2
+
+    # 4. Bring up interface cleanly
+    nm_connection_up "$NM_CONNECTION"
+    log_msg "modem-recovery" "Modem connection up dispatched cleanly after synchronized teardown."
+
+    rm -f "$LOCKFILE"
+    LAST_RECOVERY=$(date +%s)
+    FAIL_COUNT=0
+}
+
+run_watchdog_cycle() {
+    # Since packet counters don't work on this QMI interface, we use active probing
+    KEEPALIVE_TIMER=$((KEEPALIVE_TIMER + CHECK_INTERVAL))
+
+    if [ "$KEEPALIVE_TIMER" -ge "$KEEPALIVE_INTERVAL" ]; then
+        KEEPALIVE_TIMER=0
+        # Send lightweight 1-packet heartbeat (1s timeout) to maintain active RRC_CONNECTED
+        if ping -c 1 -W 1 -I "$MODEM_INTERFACE" 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 1 -I "$MODEM_INTERFACE" 8.8.8.8 >/dev/null 2>&1; then
+            if [ "$FAIL_COUNT" -gt 0 ]; then
+                log_msg "modem-keepalive" "Modem connectivity restored after $FAIL_COUNT failed probe(s)."
+            fi
+            FAIL_COUNT=0
+            # Heartbeat success: slow blink to indicate healthy
+            led_blink "$LED_MODEM_SIGNAL" 2000 2000
+        else
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            log_msg "modem-keepalive" "Keepalive ping failed ($FAIL_COUNT/$MAX_FAILS)"
+            # Heartbeat failed: fast blink to indicate problem
+            led_blink "$LED_MODEM_SIGNAL" 200 200
+
+            # Fast check if cellular detached (only on failure)
+            local ps_state
+            ps_state=$(mm_modem_packet_service_state "$MODEM_INDEX")
+            if [ "$ps_state" = "detached" ]; then
+                log_msg "modem-keepalive" "Packet service detached detected; triggering recovery..."
+                safe_reconnect_modem "packet service detached"
+            elif [ "$FAIL_COUNT" -ge "$MAX_FAILS" ]; then
+                safe_reconnect_modem "ping heartbeat stalled"
+            fi
+        fi
+    fi
+}
+
+apply_signal() {
+    case "$1" in
+        down)
+            # Modem down: red solid, blue off (modem fault takes priority)
+            led_on "$LED_MODEM_FAULT"
+            led_off "$LED_MODEM_SIGNAL"
+            ;;
+        search)
+            # Up but not registered: red blink, blue slow blink
+            led_blink "$LED_MODEM_FAULT" 500 500
+            led_blink "$LED_MODEM_SIGNAL" 1000 1000
+            ;;
+        idle)
+            # Registered: don't touch red (WiFi may use it), blue slow blink (heartbeat)
+            led_blink "$LED_MODEM_SIGNAL" 2000 2000
+            ;;
+        nosim)
+            # No SIM: don't touch red (WiFi may use it), blue off
+            led_off "$LED_MODEM_SIGNAL"
+            ;;
+    esac
+}
+
+# Startup state - blink red while initializing
+apply_signal search
+
+log_msg "modem-led-monitor" "Starting modem LED monitor on $(get_device_model)"
+
+LAST_STATE=""
+
+while true; do
+    HEALTHY=0
+
+    # 1. Check MSS remoteproc
+    if mss_running; then
+        # 2. Check WWAN and QMI subsystems
+        if wwan_exists; then
+            # 3. One-time hardware modem configuration
+            if [ "$MODEM_INITIALIZED" != "1" ]; then
+                # Verify ModemManager sees the modem
+                if mm_get_modem_index | grep -q "^$MODEM_INDEX$"; then
+                    MODEM_INITIALIZED=1
+                    log_msg "modem-init" "Modem subsystem initialized at index $MODEM_INDEX"
+
+                    # Auto-enable if disabled
+                    m_state=$(mm_modem_state "$MODEM_INDEX")
+                    if [ "$m_state" = "disabled" ]; then
+                        log_msg "modem-auto-enable" "Modem $MODEM_INDEX is disabled; enabling..."
+                        mmcli -m "$MODEM_INDEX" -e >/dev/null 2>&1 || true
+                    fi
+                fi
+            fi
+
+            if [ "$MODEM_INITIALIZED" = "1" ]; then
+                # Also verify NM connection is up
+                if nm_connection_status "$NM_CONNECTION" >/dev/null; then
+                    HEALTHY=1
+                else
+                    MODEM_INITIALIZED=0
+                fi
+            fi
+        fi
+    fi
+
+    if [ "$HEALTHY" = "1" ]; then
+        # Registration and SIM check (polled less often)
+        if [ "$REG_POLL_COUNTER" -le 0 ]; then
+            if mm_modem_sim_missing "$MODEM_INDEX"; then
+                SIM_MISSING=1
+            else
+                SIM_MISSING=0
+            fi
+
+            if mm_modem_registered "$MODEM_INDEX"; then
+                REG_STATE="yes"
+            else
+                REG_STATE="no"
+            fi
+
+            REG_POLL_COUNTER=$REG_POLL
+        fi
+
+        REG_POLL_COUNTER=$((REG_POLL_COUNTER - 1))
+
+        if [ "$SIM_MISSING" = "1" ]; then
+            STATE="nosim"
+        elif [ "$REG_STATE" = "yes" ]; then
+            STATE="idle"
+        else
+            STATE="search"
+        fi
+    else
+        STATE="down"
+        REG_STATE=""
+        MODEM_INITIALIZED=0
+    fi
+
+    # Only reprogram LEDs when state changes
+    if [ "$STATE" != "$LAST_STATE" ]; then
+        apply_signal "$STATE"
+        log_msg "modem-led-monitor" "modem signal: $STATE"
+        LAST_STATE="$STATE"
+    fi
+
+    # Two-Pronged Keepalive & Safe Self-Healing Watchdog
+    if [ "$HEALTHY" = "1" ] && [ "$SIM_MISSING" != "1" ]; then
+        run_watchdog_cycle
+    elif [ "$SIM_MISSING" = "1" ]; then
+        # No SIM: the blue LED has nothing to report either
+        led_off "$LED_MODEM_SIGNAL"
+    fi
+
+    sleep "$CHECK_INTERVAL"
+done

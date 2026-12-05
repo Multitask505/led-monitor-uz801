@@ -1,0 +1,129 @@
+#!/bin/sh
+#
+# WiFi LED Monitor for Debian (UZ801)
+# Drives the WiFi LED based on AP status and client connections
+#
+
+# --- --help ---------------------------------------------------------------
+case "${1:-}" in
+    -h|--help)
+        cat <<'USAGE'
+Usage: wifi-led-monitor [--help]
+
+Drive the board's Wi-Fi LED (green:wlan on UZ801):
+  - Off when the AP interface has no client
+  - On when AP is ready (no clients)
+  - Blinking when client(s) connected
+  - Fast blinking when AP+STA (repeater mode)
+  - Red (red:power) solid = AP should be up but is not
+  - Red (red:power) blink = radio disabled on purpose
+
+Started by systemd; takes no arguments.
+
+Options:
+  -h, --help   Show this help and exit
+USAGE
+        exit 0
+        ;;
+esac
+
+. /usr/local/lib/led-monitor/common.sh
+
+POLL_INTERVAL=$CHECK_INTERVAL
+
+wifi_led_off() {
+    led_off "$LED_WIFI"
+}
+
+wifi_led_on() {
+    led_on "$LED_WIFI"
+}
+
+wifi_led_blink() {
+    led_blink "$LED_WIFI" 500 500
+}
+
+wifi_led_blink_fast() {
+    led_blink "$LED_WIFI" 100 100
+}
+
+# Red half of the Wi-Fi pair: solid = AP should be up but is not, blink = radio off
+set_red() {
+    case "$1" in
+        off)   led_off "$LED_WIFI_FAULT" ;;
+        on)    led_on "$LED_WIFI_FAULT" ;;
+        blink) led_blink "$LED_WIFI_FAULT" 1000 1000 ;;
+    esac
+}
+
+wifi_radio_disabled() {
+    ! wifi_radio_enabled
+}
+
+wifi_ap_up() {
+    # Check if WiFi interface is connected (AP mode via NetworkManager)
+    nmcli -t -f DEVICE,STATE device status 2>/dev/null | grep -q "^$WIFI_INTERFACE:connected"
+}
+
+wifi_has_clients() {
+    # Check ARP table for clients on WiFi interface
+    [ "$(wifi_ap_clients)" -gt 0 ]
+}
+
+# Boot/service startup state: keep green OFF until we confirm WiFi AP exists
+wifi_led_off
+set_red off
+
+log_msg "wifi-led-monitor" "Starting WiFi LED monitor on $(get_device_model)"
+
+LAST=""
+
+while true; do
+    if ! wifi_ap_up; then
+        STATE="wifi-down"
+    elif sta_uplink_active; then
+        STATE="ap-sta"
+    elif wifi_has_clients; then
+        STATE="client-connected"
+    else
+        STATE="ap-ready"
+    fi
+
+    # Only reprogram the LED when state changes
+    if [ "$STATE" != "$LAST" ]; then
+        case "$STATE" in
+            wifi-down)
+                wifi_led_off
+                if wifi_radio_disabled; then
+                    set_red blink
+                    log_msg "wifi-led-monitor" "Wi-Fi radio disabled: red BLINK"
+                else
+                    set_red on
+                    log_msg "wifi-led-monitor" "Wi-Fi AP unavailable: red ON, green OFF"
+                fi
+                ;;
+
+            ap-ready)
+                set_red off
+                wifi_led_on
+                log_msg "wifi-led-monitor" "Wi-Fi AP ready, no clients: green ON"
+                ;;
+
+            ap-sta)
+                set_red off
+                wifi_led_blink_fast
+                log_msg "wifi-led-monitor" "Wi-Fi AP+STA active: green FAST BLINK"
+                ;;
+
+            client-connected)
+                set_red off
+                wifi_led_blink
+                log_msg "wifi-led-monitor" "Wi-Fi client connected: green BLINK"
+                ;;
+        esac
+
+        LAST="$STATE"
+    fi
+
+    sleep "$POLL_INTERVAL"
+done

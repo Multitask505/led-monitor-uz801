@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    purge)
+        # Remove config directory
+        rm -rf /etc/led-monitor
+        # Remove library directory
+        rm -rf /usr/local/lib/led-monitor
+        # Reload systemd
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        ;;
+    remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

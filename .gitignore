@@ -1,0 +1,29 @@
+# Debian package build artifacts
+*.deb
+*.buildinfo
+*.changes
+*.dsc
+*.tar.xz
+*.tar.gz
+
+# Build directories
+debian/led-monitor-uz801/
+debian/.debhelper/
+debian/files
+debian/*.log
+build/
+*.log
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Deployment
+deploy.sh
