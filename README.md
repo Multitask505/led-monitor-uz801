@@ -1,6 +1,6 @@
 # LED Monitor for UZ801 on Debian 13
 
-**Initial scripts are for OpenWrt from https://github.com/akbar-npj/msm8916-openwrt**
+**Initial scripts are from OpenWrt from https://github.com/akbar-npj/msm8916-openwrt**
 
 This project provides LED status monitoring for the **UZ801 v3.0 4G Modem Stick** running Debian 13. It converts the original OpenWrt procd-based scripts to systemd services that work with NetworkManager and ModemManager.
 
