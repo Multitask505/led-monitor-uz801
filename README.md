@@ -144,15 +144,19 @@ sudo journalctl -u modem-led-monitor -u wifi-led-monitor -n 50
 ./build-deb.sh clean
 ```
 
-Requires: `build-essential`, `debhelper`, `dh-make`
+Requires: `dpkg` (standard on Debian) - uses `dpkg-deb` directly, no debhelper needed
 
 ## Dependencies
 
+### Runtime (installed by package)
 - `modemmanager` - Modem management via ModemManager
 - `network-manager` - Network connection management
 - `jq` - JSON configuration parsing
 - `iproute2` - Network interface statistics (`ip`, `ss`)
 - `iptables` - Network utilities
+
+### Build (for `./build-deb.sh`)
+- `dpkg` - Provides `dpkg-deb` (standard on Debian)
 
 ## Troubleshooting
 
